@@ -22,6 +22,16 @@ public final class TapRecorder {
     private(set) var sampleRate: Double = 0
     private var loggedWriteError = false
 
+    // Buffers the IO callback copies into, reused round-robin instead of
+    // allocating a fresh AVAudioPCMBuffer on every callback (real-time audio
+    // code should never allocate). Four is generous headroom over the writer
+    // queue's actual lag.
+    private let ringBufferCount = 4
+    private let ringBufferCapacity: AVAudioFrameCount = 8192
+    private var ringBuffers: [AVAudioPCMBuffer] = []
+    private var ringIndex = 0
+    private var loggedOverrun = false
+
     public init() {}
 
     public var elapsedSeconds: Double {
@@ -100,6 +110,14 @@ public final class TapRecorder {
             sampleRate = correctedFmt.sampleRate
         }
 
+        ringBuffers = (0..<ringBufferCount).compactMap { _ in
+            AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: ringBufferCapacity)
+        }
+        guard ringBuffers.count == ringBufferCount else {
+            throw DJRecError.message("Could not allocate audio buffers")
+        }
+        ringIndex = 0
+
         // 4. Open the output file (lossless master: wav or flac, chosen by extension).
         let settings = try fileSettings(
             forExtension: outputURL.pathExtension,
@@ -127,15 +145,28 @@ public final class TapRecorder {
         try check(AudioDeviceStart(aggregateID, procID), "start aggregate device")
     }
 
-    /// Runs on the audio IO thread. Copies the buffer and hands it to the writer queue.
-    /// TODO: replace the per-callback allocation with a lock-free ring buffer.
+    /// Runs on the audio IO thread. Copies into a preallocated buffer (no allocation
+    /// here) and hands it to the writer queue.
     private func handle(input: UnsafePointer<AudioBufferList>) {
-        guard let fmt = format else { return }
+        guard let fmt = format, !ringBuffers.isEmpty else { return }
         let src = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
         guard src.count > 0, fmt.streamDescription.pointee.mBytesPerFrame > 0 else { return }
 
         let frames = AVAudioFrameCount(src[0].mDataByteSize / fmt.streamDescription.pointee.mBytesPerFrame)
-        guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: frames) else { return }
+        guard frames > 0 else { return }
+
+        let buffer = ringBuffers[ringIndex]
+        ringIndex = (ringIndex + 1) % ringBuffers.count
+
+        guard frames <= ringBufferCapacity else {
+            // Shouldn't happen in practice (hardware delivers far smaller chunks
+            // than our preallocated capacity); drop rather than overrun the buffer.
+            if !loggedOverrun {
+                loggedOverrun = true
+                FileHandle.standardError.write(Data("audio buffer overrun, dropped a chunk\n".utf8))
+            }
+            return
+        }
         buffer.frameLength = frames
 
         let dst = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
@@ -175,5 +206,8 @@ public final class TapRecorder {
         }
         // Flush pending writes, then close the file.
         writeQueue.sync { self.file = nil }
+        ringBuffers = []
+        ringIndex = 0
+        loggedOverrun = false
     }
 }
