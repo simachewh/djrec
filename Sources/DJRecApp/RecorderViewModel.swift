@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import DJRecCore
 import Foundation
@@ -24,7 +25,25 @@ final class RecorderViewModel: NSObject, ObservableObject, AVAudioPlayerDelegate
 
     func refreshProcesses() {
         do {
-            processes = try listAudioProcesses()
+            let all = try listAudioProcesses()
+            let myPID = ProcessInfo.processInfo.processIdentifier
+
+            // Core Audio reports every process it knows about, including background
+            // daemons and helper processes (and djrec itself). Only show processes
+            // that are actual foreground apps — NSRunningApplication's activationPolicy
+            // is .regular for those, and something else (or nil) for everything else.
+            processes = all
+                .filter { process in
+                    process.pid != myPID
+                        && NSRunningApplication(processIdentifier: process.pid)?.activationPolicy == .regular
+                }
+                .sorted { lhs, rhs in
+                    if lhs.isRunningOutput != rhs.isRunningOutput {
+                        return lhs.isRunningOutput
+                    }
+                    return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+                }
+
             // Keep the selection if it's still there; otherwise pick the first
             // process that's actually making sound, if any.
             if let selectedProcessID, processes.contains(where: { $0.objectID == selectedProcessID }) {
