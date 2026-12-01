@@ -1,3 +1,4 @@
+import DJRecCore
 import Foundation
 
 let usage = """

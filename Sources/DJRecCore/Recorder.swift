@@ -7,7 +7,7 @@ import Foundation
 ///
 /// Flow: process tap -> private aggregate device containing the tap -> IO proc
 ///       -> copy buffer -> background queue -> AVAudioFile on disk.
-final class TapRecorder {
+public final class TapRecorder {
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var procID: AudioDeviceIOProcID?
@@ -22,11 +22,13 @@ final class TapRecorder {
     private(set) var sampleRate: Double = 0
     private var loggedWriteError = false
 
-    var elapsedSeconds: Double {
+    public init() {}
+
+    public var elapsedSeconds: Double {
         sampleRate > 0 ? Double(framesWritten) / sampleRate : 0
     }
 
-    func start(processes: [AudioProcess], outputURL: URL) throws {
+    public func start(processes: [AudioProcess], outputURL: URL) throws {
         guard !processes.isEmpty else {
             throw DJRecError.message("No processes to record")
         }
@@ -139,7 +141,7 @@ final class TapRecorder {
         }
     }
 
-    func stop() {
+    public func stop() {
         if let procID, aggregateID != kAudioObjectUnknown {
             AudioDeviceStop(aggregateID, procID)
             AudioDeviceDestroyIOProcID(aggregateID, procID)

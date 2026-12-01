@@ -28,7 +28,7 @@ func fileSettings(forExtension ext: String, sampleRate: Double, channels: AVAudi
 
 /// Converts between wav / flac / mp3. Input can be anything AVFoundation can read.
 /// MP3 *encoding* is not provided by Core Audio, so it shells out to ffmpeg.
-func convertAudio(input: URL, output: URL) throws {
+public func convertAudio(input: URL, output: URL) throws {
     let ext = output.pathExtension.lowercased()
     if ext == "mp3" {
         try convertWithFFmpeg(input: input, output: output)

@@ -3,11 +3,11 @@ import CoreAudio
 
 // MARK: - Errors
 
-enum DJRecError: Error, CustomStringConvertible {
+public enum DJRecError: Error, CustomStringConvertible {
     case status(String, OSStatus)
     case message(String)
 
-    var description: String {
+    public var description: String {
         switch self {
         case .status(let what, let code):
             return "\(what) failed (OSStatus \(code))"
@@ -52,18 +52,18 @@ func readString(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector
 
 // MARK: - Process discovery
 
-struct AudioProcess {
-    let objectID: AudioObjectID
-    let pid: pid_t
-    let bundleID: String
-    let name: String
-    let isRunningOutput: Bool
+public struct AudioProcess {
+    public let objectID: AudioObjectID
+    public let pid: pid_t
+    public let bundleID: String
+    public let name: String
+    public let isRunningOutput: Bool
 }
 
 /// Lists every process that Core Audio currently knows about.
 /// Note: an app usually only appears here once it has opened an audio stream,
 /// so start playback in Rekordbox / Music first.
-func listAudioProcesses() throws -> [AudioProcess] {
+public func listAudioProcesses() throws -> [AudioProcess] {
     let system = AudioObjectID(kAudioObjectSystemObject)
     var addr = address(kAudioHardwarePropertyProcessObjectList)
     var size: UInt32 = 0
@@ -86,7 +86,7 @@ func listAudioProcesses() throws -> [AudioProcess] {
 
 /// Case-insensitive substring match on app name or bundle ID.
 /// Matches helper processes too (e.g. an app's audio helper), which is what we want.
-func findProcesses(matching queries: [String]) throws -> [AudioProcess] {
+public func findProcesses(matching queries: [String]) throws -> [AudioProcess] {
     let all = try listAudioProcesses()
     let lowered = queries.map { $0.lowercased() }
     return all.filter { proc in
