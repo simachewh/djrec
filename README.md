@@ -11,8 +11,15 @@ It uses Apple's Core Audio **process taps**, so it needs **macOS 14.2 or later**
    `djrec.zip`.
 2. Unzip it, then drag **djrec.app** into your `Applications` folder.
 3. **First launch:** macOS will say it can't verify the app (it's not notarized by Apple — this is
-   a free, independently-built tool). Right-click (or Control-click) `djrec.app` → **Open** → confirm
-   **Open** in the dialog that appears. You only need to do this once.
+   a free, independently-built tool). Don't choose "Move to Bin." Instead:
+   - Right-click (or Control-click) `djrec.app` → **Open** → confirm **Open** in the dialog that
+     appears, **or**
+   - if that doesn't offer an Open button, go to **System Settings → Privacy & Security**, scroll
+     down to *"djrec.app was blocked from use because it is not from an identified developer,"* and
+     click **Open Anyway**. Authenticate, then try opening the app again (it may ask to confirm once
+     more).
+
+   You only need to do this once.
 4. The first time you hit Record, grant it access under
    **System Settings → Privacy & Security → Screen & System Audio Recording**, then try again.
 
