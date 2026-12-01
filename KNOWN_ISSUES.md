@@ -1,22 +1,15 @@
 # Known issues
 
-## Recorded audio is sped up / pitched up
+## Fixed
 
-**Symptom:** recording completes, file plays, but music sounds faster and
-higher-pitched than the source.
+### Recorded audio was sped up / pitched up
 
-**Likely cause:** in `Recorder.swift`, `start()` reads the tap's declared
-sample rate (`kAudioTapPropertyFormat` on `tapID`) *before* the aggregate
-device is created, and uses that rate for the PCM buffer format, the
-frame-count math in `handle()`, and the `AVAudioFile`'s `AVSampleRateKey`.
-But the aggregate actually runs IO at the nominal sample rate of its main
-sub-device (the default output device), set up a few lines later. If that
-differs from what the tap reported at creation time, every sample is
-written under the wrong rate label, and the file plays back faster/slower
-with a pitch shift.
+**Cause:** `TapRecorder.start()` read the tap's sample rate right after
+creating it, before the aggregate device existed — but the aggregate (and
+real audio) runs at its main sub-device's actual rate, which could differ.
+Every sample got written under the wrong rate label, so playback was
+pitched/sped up or down.
 
-**Fix (not yet applied):** after `AudioHardwareCreateAggregateDevice`,
-re-read `kAudioDevicePropertyNominalSampleRate` on `aggregateID` and rebuild
-the `AVAudioFormat` from that rate (keeping the tap's channel count/layout)
-before opening the output file, instead of relying on the pre-aggregate tap
-reading.
+**Fix:** after creating the aggregate device, re-read its actual nominal
+sample rate and rebuild the format from that instead of the earlier
+premature reading.

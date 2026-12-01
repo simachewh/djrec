@@ -47,7 +47,7 @@ public final class TapRecorder {
             as: AudioStreamBasicDescription.self,
             initial: AudioStreamBasicDescription()
         )
-        guard let fmt = AVAudioFormat(streamDescription: &asbd) else {
+        guard var fmt = AVAudioFormat(streamDescription: &asbd) else {
             throw DJRecError.message("Unsupported tap format")
         }
         format = fmt
@@ -81,6 +81,24 @@ public final class TapRecorder {
             ],
         ]
         try check(AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &aggregateID), "create aggregate device")
+
+        // The aggregate actually runs IO at its own nominal rate (driven by its main
+        // sub-device), which can differ from the rate the tap reported before the
+        // aggregate existed. Re-derive the format from the aggregate's real rate so
+        // recorded audio isn't written under the wrong sample rate (sped-up/pitched-up playback).
+        let aggregateRate = try readValue(
+            aggregateID, kAudioDevicePropertyNominalSampleRate,
+            as: Float64.self, initial: asbd.mSampleRate
+        )
+        if aggregateRate > 0, aggregateRate != asbd.mSampleRate {
+            asbd.mSampleRate = aggregateRate
+            guard let correctedFmt = AVAudioFormat(streamDescription: &asbd) else {
+                throw DJRecError.message("Unsupported tap format after sample-rate correction")
+            }
+            fmt = correctedFmt
+            format = correctedFmt
+            sampleRate = correctedFmt.sampleRate
+        }
 
         // 4. Open the output file (lossless master: wav or flac, chosen by extension).
         let settings = try fileSettings(
