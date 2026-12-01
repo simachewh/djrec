@@ -5,21 +5,24 @@ No virtual audio driver, no separate recorder app.
 
 It uses Apple's Core Audio **process taps**, so it needs **macOS 14.2 or later**.
 
-> **Status: untested first draft.** It was written without access to a Mac, so it has never been
-> compiled. Expect a few build errors and some debugging on first run. See `CLAUDE.md`.
+## Download (for DJ friends — no coding needed)
 
-## Build
-
-Requires Xcode (or the Command Line Tools) with Swift 5.9+.
-
-```sh
-swift build -c release
-.build/release/djrec --help
-```
+1. Go to the [latest release](https://github.com/simachewh/djrec/releases/latest) and download
+   `djrec.zip`.
+2. Unzip it, then drag **djrec.app** into your `Applications` folder.
+3. **First launch:** macOS will say it can't verify the app (it's not notarized by Apple — this is
+   a free, independently-built tool). Right-click (or Control-click) `djrec.app` → **Open** → confirm
+   **Open** in the dialog that appears. You only need to do this once.
+4. The first time you hit Record, grant it access under
+   **System Settings → Privacy & Security → Screen & System Audio Recording**, then try again.
 
 ## Use
 
-Start playback in the apps first (they only show up once they have an audio stream), then:
+Start playback in the app you want to record (it only shows up once it has an audio stream), pick
+it from the dropdown, choose WAV or FLAC, and hit **Record**. Press **Stop** when you're done, then
+**▶ Play** to listen back right there.
+
+There's also a CLI (`djrec`) for scripting — see [Build from source](#build-from-source) below.
 
 ```sh
 djrec list
@@ -34,19 +37,26 @@ djrec convert set.wav set.mp3                         # needs: brew install ffmp
 Record in a lossless format (WAV or FLAC), then convert to anything else later. You cannot get
 quality back from an MP3, so MP3 is output-only.
 
+## Build from source
+
+Requires Xcode (or the Command Line Tools) with Swift 5.9+.
+
+```sh
+swift build -c release          # builds both the CLI and the app
+.build/release/djrec --help
+
+./scripts/package-app.sh        # packages DJRecApp.app into dist/djrec.zip
+```
+
 ## Permissions
 
-The first run triggers a macOS prompt to allow **system audio recording** for the app you launched
-it from (for example Terminal). If it is denied, enable it under
-System Settings → Privacy & Security → *Screen & System Audio Recording* (the audio-only section).
+The first time it tries to record, grant **system audio recording** access for djrec (or for
+whichever terminal app you ran it from, if using the CLI during development) under
+System Settings → Privacy & Security → *Screen & System Audio Recording*.
 
-## Known limits / roadmap
+## Project layout / docs
 
-- [ ] Compile and fix on a real Mac; verify the aggregate-device dictionary keys.
-- [ ] Verify the tap's buffer layout (interleaved vs not) matches the file's processing format.
-- [ ] Replace the per-callback allocation in `TapRecorder.handle` with a lock-free ring buffer.
-- [ ] Choose a specific output device instead of the default system output.
-- [ ] SwiftUI window: app picker, level meter, record button, "convert to…" action (needs an app
-      bundle with `NSAudioCaptureUsageDescription` in Info.plist).
-- [ ] Later, optional: a Loopback-style virtual device (AudioServerPlugIn driver) so other apps
-      such as OBS can use the audio as an input. That is a much bigger project.
+- `Sources/DJRecCore/` — shared recording/conversion logic (used by both targets below)
+- `Sources/djrec/` — the CLI (`list`, `record`, `convert`)
+- `Sources/DJRecApp/` — the windowed app
+- `docs/KNOWN_ISSUES.md` — open issues and write-ups of bugs that have been fixed
