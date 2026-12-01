@@ -8,8 +8,8 @@ It uses Apple's Core Audio **process taps**, so it needs **macOS 14.2 or later**
 ## Download (for DJ friends — no coding needed)
 
 1. Go to the [latest release](https://github.com/simachewh/djrec/releases/latest) and download
-   `djrec.zip`.
-2. Unzip it, then drag **djrec.app** into your `Applications` folder.
+   `djrec.dmg`.
+2. Open it, then drag **djrec.app** onto the **Applications** shortcut in the window that opens.
 3. **First launch:** macOS will say it can't verify the app (it's not notarized by Apple — this is
    a free, independently-built tool). Don't choose "Move to Bin." Instead:
    - Right-click (or Control-click) `djrec.app` → **Open** → confirm **Open** in the dialog that

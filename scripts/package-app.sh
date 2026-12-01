@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds DJRecApp in release mode and packages it as a double-clickable .app,
-# ad-hoc signed (no paid Apple Developer account needed) and zipped for
-# distribution. Run from anywhere; paths below are relative to this script.
+# ad-hoc signed (no paid Apple Developer account needed), and produces both a
+# .zip and a drag-to-Applications .dmg for distribution. Run from anywhere;
+# paths below are relative to this script.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -29,4 +30,15 @@ ZIP_PATH="$DIST_DIR/$APP_NAME.zip"
 rm -f "$ZIP_PATH"
 ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$ZIP_PATH"
 
+echo "==> Building drag-to-Applications DMG"
+DMG_PATH="$DIST_DIR/$APP_NAME.dmg"
+STAGING_DIR="$DIST_DIR/dmg-staging"
+rm -rf "$STAGING_DIR" "$DMG_PATH"
+mkdir -p "$STAGING_DIR"
+cp -R "$APP_BUNDLE" "$STAGING_DIR/"
+ln -s /Applications "$STAGING_DIR/Applications"
+hdiutil create -volname "$APP_NAME" -srcfolder "$STAGING_DIR" -ov -format UDZO "$DMG_PATH" >/dev/null
+rm -rf "$STAGING_DIR"
+
 echo "==> Done: $ZIP_PATH"
+echo "==> Done: $DMG_PATH"
