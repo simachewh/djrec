@@ -1,0 +1,159 @@
+import AVFoundation
+import CoreAudio
+import Foundation
+
+/// Records the audio output of chosen processes using a Core Audio process tap
+/// (macOS 14.2+). No virtual audio driver is needed.
+///
+/// Flow: process tap -> private aggregate device containing the tap -> IO proc
+///       -> copy buffer -> background queue -> AVAudioFile on disk.
+final class TapRecorder {
+    private var tapID = AudioObjectID(kAudioObjectUnknown)
+    private var aggregateID = AudioObjectID(kAudioObjectUnknown)
+    private var procID: AudioDeviceIOProcID?
+
+    private var file: AVAudioFile?
+    private var format: AVAudioFormat?
+
+    private let ioQueue = DispatchQueue(label: "djrec.io", qos: .userInteractive)
+    private let writeQueue = DispatchQueue(label: "djrec.writer")
+
+    private(set) var framesWritten: Int64 = 0
+    private(set) var sampleRate: Double = 0
+    private var loggedWriteError = false
+
+    var elapsedSeconds: Double {
+        sampleRate > 0 ? Double(framesWritten) / sampleRate : 0
+    }
+
+    func start(processes: [AudioProcess], outputURL: URL) throws {
+        guard !processes.isEmpty else {
+            throw DJRecError.message("No processes to record")
+        }
+
+        // 1. Tap the chosen processes (stereo mixdown of all of them).
+        let desc = CATapDescription(stereoMixdownOfProcesses: processes.map { $0.objectID })
+        desc.uuid = UUID()
+        desc.name = "djrec tap"
+        desc.muteBehavior = .unmuted   // keep playing through the speakers/DJ gear as normal
+        desc.isPrivate = true
+        try check(AudioHardwareCreateProcessTap(desc, &tapID), "create process tap")
+
+        // 2. Ask the tap what format it delivers.
+        var asbd = try readValue(
+            tapID, kAudioTapPropertyFormat,
+            as: AudioStreamBasicDescription.self,
+            initial: AudioStreamBasicDescription()
+        )
+        guard let fmt = AVAudioFormat(streamDescription: &asbd) else {
+            throw DJRecError.message("Unsupported tap format")
+        }
+        format = fmt
+        sampleRate = fmt.sampleRate
+
+        // 3. Wrap the tap in a private aggregate device (the clock comes from the default output).
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        let outDevice = try readValue(
+            system, kAudioHardwarePropertyDefaultSystemOutputDevice,
+            as: AudioDeviceID.self, initial: 0
+        )
+        guard let outUID = readString(outDevice, kAudioDevicePropertyDeviceUID) else {
+            throw DJRecError.message("Could not read the default output device UID")
+        }
+
+        let aggregate: [String: Any] = [
+            kAudioAggregateDeviceNameKey: "djrec aggregate",
+            kAudioAggregateDeviceUIDKey: UUID().uuidString,
+            kAudioAggregateDeviceMainSubDeviceKey: outUID,
+            kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceIsStackedKey: false,
+            kAudioAggregateDeviceTapAutoStartKey: true,
+            kAudioAggregateDeviceSubDeviceListKey: [
+                [kAudioSubDeviceUIDKey: outUID]
+            ],
+            kAudioAggregateDeviceTapListKey: [
+                [
+                    kAudioSubTapDriftCompensationKey: true,
+                    kAudioSubTapUIDKey: desc.uuid.uuidString,
+                ]
+            ],
+        ]
+        try check(AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &aggregateID), "create aggregate device")
+
+        // 4. Open the output file (lossless master: wav or flac, chosen by extension).
+        let settings = try fileSettings(
+            forExtension: outputURL.pathExtension,
+            sampleRate: fmt.sampleRate,
+            channels: fmt.channelCount
+        )
+        try FileManager.default.createDirectory(
+            at: outputURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        file = try AVAudioFile(
+            forWriting: outputURL,
+            settings: settings,
+            commonFormat: fmt.commonFormat,
+            interleaved: fmt.isInterleaved
+        )
+
+        // 5. Start pulling audio.
+        try check(
+            AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, ioQueue) { [weak self] _, inInput, _, _, _ in
+                self?.handle(input: inInput)
+            },
+            "create IO proc"
+        )
+        try check(AudioDeviceStart(aggregateID, procID), "start aggregate device")
+    }
+
+    /// Runs on the audio IO thread. Copies the buffer and hands it to the writer queue.
+    /// TODO: replace the per-callback allocation with a lock-free ring buffer.
+    private func handle(input: UnsafePointer<AudioBufferList>) {
+        guard let fmt = format else { return }
+        let src = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
+        guard src.count > 0, fmt.streamDescription.pointee.mBytesPerFrame > 0 else { return }
+
+        let frames = AVAudioFrameCount(src[0].mDataByteSize / fmt.streamDescription.pointee.mBytesPerFrame)
+        guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: frames) else { return }
+        buffer.frameLength = frames
+
+        let dst = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
+        for i in 0..<min(src.count, dst.count) {
+            guard let from = src[i].mData, let to = dst[i].mData else { continue }
+            let bytes = Int(min(src[i].mDataByteSize, dst[i].mDataByteSize))
+            memcpy(to, from, bytes)
+        }
+
+        writeQueue.async { [weak self] in
+            guard let self, let file = self.file else { return }
+            do {
+                try file.write(from: buffer)
+                self.framesWritten += Int64(frames)
+            } catch {
+                if !self.loggedWriteError {
+                    self.loggedWriteError = true
+                    FileHandle.standardError.write(Data("write error: \(error)\n".utf8))
+                }
+            }
+        }
+    }
+
+    func stop() {
+        if let procID, aggregateID != kAudioObjectUnknown {
+            AudioDeviceStop(aggregateID, procID)
+            AudioDeviceDestroyIOProcID(aggregateID, procID)
+        }
+        procID = nil
+        if aggregateID != kAudioObjectUnknown {
+            AudioHardwareDestroyAggregateDevice(aggregateID)
+            aggregateID = AudioObjectID(kAudioObjectUnknown)
+        }
+        if tapID != kAudioObjectUnknown {
+            AudioHardwareDestroyProcessTap(tapID)
+            tapID = AudioObjectID(kAudioObjectUnknown)
+        }
+        // Flush pending writes, then close the file.
+        writeQueue.sync { self.file = nil }
+    }
+}
