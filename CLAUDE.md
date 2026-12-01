@@ -26,3 +26,4 @@ built or run yet.** Your first job: `swift build`, fix compile errors, then test
 - Target macOS 14.2+; Swift language mode 5.
 - Keep the audio IO callback free of locks and blocking work; the allocation there is a known TODO.
 - Master recordings are lossless (wav/flac). MP3 is output-only.
+- Always ask for approval before `git commit` or `git push` — never do either on your own.
