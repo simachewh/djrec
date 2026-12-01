@@ -104,8 +104,17 @@ case "record":
     signal(SIGINT, SIG_IGN)
     let sigSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
     sigSource.setEventHandler {
+        let hasCapturedSound = recorder.hasCapturedSound
         recorder.stop()
         print("\nSaved \(formatTime(recorder.elapsedSeconds)) to \(outputURL.path)")
+        if !hasCapturedSound {
+            print("""
+            ⚠️  No audio was captured — the file is likely silent. This usually means \
+            djrec's process lacks "Screen & System Audio Recording" permission. Check \
+            System Settings → Privacy & Security → Screen & System Audio Recording, \
+            and make sure the right app/binary is listed and enabled.
+            """)
+        }
         exit(0)
     }
     sigSource.resume()

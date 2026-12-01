@@ -22,6 +22,13 @@ public final class TapRecorder {
     private(set) var sampleRate: Double = 0
     private var loggedWriteError = false
 
+    /// Set the first time a captured buffer contains actual (non-zero) audio.
+    /// Core Audio happily creates a tap and delivers all-zero buffers if the
+    /// calling process lacks "Screen & System Audio Recording" permission —
+    /// no error, just silence — so callers use this to warn instead of
+    /// quietly producing a silent recording.
+    public private(set) var hasCapturedSound = false
+
     // Buffers the IO callback copies into, reused round-robin instead of
     // allocating a fresh AVAudioPCMBuffer on every callback (real-time audio
     // code should never allocate). Four is generous headroom over the writer
@@ -31,6 +38,9 @@ public final class TapRecorder {
     private var ringBuffers: [AVAudioPCMBuffer] = []
     private var ringIndex = 0
     private var loggedOverrun = false
+
+    // 1024 zero bytes to compare incoming audio against (see hasCapturedSound).
+    private static let silenceProbe = [UInt8](repeating: 0, count: 1024)
 
     public init() {}
 
@@ -42,6 +52,7 @@ public final class TapRecorder {
         guard !processes.isEmpty else {
             throw DJRecError.message("No processes to record")
         }
+        hasCapturedSound = false
 
         // 1. Tap the chosen processes (stereo mixdown of all of them).
         let desc = CATapDescription(stereoMixdownOfProcesses: processes.map { $0.objectID })
@@ -174,6 +185,17 @@ public final class TapRecorder {
             guard let from = src[i].mData, let to = dst[i].mData else { continue }
             let bytes = Int(min(src[i].mDataByteSize, dst[i].mDataByteSize))
             memcpy(to, from, bytes)
+
+            // Cheap one-time check: without "Screen & System Audio Recording"
+            // permission, Core Audio still delivers buffers, just all zeros.
+            // Sampling a small prefix (not the whole buffer) keeps this check
+            // negligible once we've confirmed real audio is flowing.
+            if !hasCapturedSound {
+                let checked = min(bytes, 1024)
+                if memcmp(to, Self.silenceProbe, checked) != 0 {
+                    hasCapturedSound = true
+                }
+            }
         }
 
         writeQueue.async { [weak self] in
@@ -209,5 +231,7 @@ public final class TapRecorder {
         ringBuffers = []
         ringIndex = 0
         loggedOverrun = false
+        // hasCapturedSound is deliberately left as-is: callers check it after stop()
+        // to tell whether the just-finished recording actually captured sound.
     }
 }

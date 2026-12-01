@@ -70,10 +70,18 @@ final class RecorderViewModel: NSObject, ObservableObject, AVAudioPlayerDelegate
     }
 
     private func stopRecording() {
+        let hasCapturedSound = recorder.hasCapturedSound
         recorder.stop()
         elapsedTimer?.invalidate()
         elapsedTimer = nil
         isRecording = false
+        if !hasCapturedSound {
+            errorMessage = """
+            No audio was captured — the file is likely silent. Check System Settings → \
+            Privacy & Security → Screen & System Audio Recording, and make sure this app \
+            is listed there and enabled.
+            """
+        }
     }
 
     func togglePlayback() {
