@@ -5,3 +5,5 @@
 *.wav
 *.flac
 *.mp3
+dist/
+packaging/AppIcon.iconset/
