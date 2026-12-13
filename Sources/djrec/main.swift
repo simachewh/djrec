@@ -101,9 +101,7 @@ case "record":
     }
     print("→ \(outputURL.path)\nPress Ctrl-C to stop.")
 
-    signal(SIGINT, SIG_IGN)
-    let sigSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
-    sigSource.setEventHandler {
+    let stopHandler = {
         let hasCapturedSound = recorder.hasCapturedSound
         recorder.stop()
         print("\nSaved \(formatTime(recorder.elapsedSeconds)) to \(outputURL.path)")
@@ -117,7 +115,15 @@ case "record":
         }
         exit(0)
     }
-    sigSource.resume()
+
+    var sigSources: [DispatchSourceSignal] = []
+    for sig in [SIGINT, SIGTERM] {
+        signal(sig, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+        source.setEventHandler(handler: stopHandler)
+        source.resume()
+        sigSources.append(source)
+    }
 
     let ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
         print("\r● \(formatTime(recorder.elapsedSeconds))", terminator: "")
