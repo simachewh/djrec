@@ -11,6 +11,8 @@ final class RecorderViewModel: NSObject, ObservableObject, AVAudioPlayerDelegate
     @Published var selectedProcessID: UInt32?
     @Published var format: String = "wav"
     @Published var isRecording = false
+    @Published var recDotVisible = true
+    @Published var isWaitingForAudio = false
     @Published var elapsedSeconds: Double = 0
     @Published var errorMessage: String?
     @Published var lastSavedPath: String?
@@ -20,6 +22,7 @@ final class RecorderViewModel: NSObject, ObservableObject, AVAudioPlayerDelegate
 
     private let recorder = TapRecorder()
     private var elapsedTimer: Timer?
+    private var blinkTimer: Timer?
     private var player: AVAudioPlayer?
     private var playbackTimer: Timer?
 
@@ -79,11 +82,22 @@ final class RecorderViewModel: NSObject, ObservableObject, AVAudioPlayerDelegate
 
         errorMessage = nil
         isRecording = true
+        isWaitingForAudio = true
         elapsedSeconds = 0
         lastSavedPath = outputURL.path
         elapsedTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.elapsedSeconds = self?.recorder.elapsedSeconds ?? 0
+                guard let self else { return }
+                self.elapsedSeconds = self.recorder.elapsedSeconds
+                if self.isWaitingForAudio && self.recorder.hasCapturedSound {
+                    self.isWaitingForAudio = false
+                }
+            }
+        }
+        recDotVisible = true
+        blinkTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.recDotVisible.toggle()
             }
         }
     }
@@ -93,6 +107,10 @@ final class RecorderViewModel: NSObject, ObservableObject, AVAudioPlayerDelegate
         recorder.stop()
         elapsedTimer?.invalidate()
         elapsedTimer = nil
+        blinkTimer?.invalidate()
+        blinkTimer = nil
+        recDotVisible = true
+        isWaitingForAudio = false
         isRecording = false
         if !hasCapturedSound {
             errorMessage = """

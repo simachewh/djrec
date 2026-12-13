@@ -125,11 +125,18 @@ case "record":
         sigSources.append(source)
     }
 
-    let ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-        print("\r● \(formatTime(recorder.elapsedSeconds))", terminator: "")
+    // A Foundation Timer needs an active RunLoop to fire, but this process blocks on
+    // dispatchMain() (needed so the signal sources above get serviced), which services
+    // the GCD main queue, not the RunLoop. A DispatchSourceTimer on that same queue does
+    // fire correctly here.
+    let ticker = DispatchSource.makeTimerSource(queue: .main)
+    ticker.schedule(deadline: .now() + 1, repeating: 1)
+    ticker.setEventHandler {
+        let waiting = recorder.hasCapturedSound ? "" : "  ⚠️ waiting for audio — is the right app selected and playing?"
+        print("\r● \(formatTime(recorder.elapsedSeconds))\(waiting)   ", terminator: "")
         fflush(stdout)
     }
-    _ = ticker
+    ticker.resume()
     dispatchMain()
 
 case "convert":

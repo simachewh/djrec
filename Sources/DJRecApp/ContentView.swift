@@ -27,14 +27,29 @@ struct ContentView: View {
             .pickerStyle(.segmented)
             .disabled(model.isRecording)
 
-            Button(model.isRecording ? "Stop" : "Record") {
-                model.toggleRecording()
+            HStack {
+                Button(model.isRecording ? "Stop" : "Record") {
+                    model.toggleRecording()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(model.isRecording ? .red : .accentColor)
+
+                if model.isRecording {
+                    Circle()
+                        .fill(.red)
+                        .frame(width: 10, height: 10)
+                        .opacity(model.recDotVisible ? 1 : 0)
+                    Text("REC").font(.headline).foregroundStyle(.red)
+                }
             }
-            .buttonStyle(.borderedProminent)
-            .tint(model.isRecording ? .red : .accentColor)
 
             if model.isRecording {
                 Text("● \(formatTime(model.elapsedSeconds))").monospacedDigit()
+                if model.isWaitingForAudio {
+                    Text("⚠️ Waiting for audio — is the right app selected and playing?")
+                        .foregroundStyle(.orange)
+                        .font(.callout)
+                }
             }
 
             if let errorMessage = model.errorMessage {
